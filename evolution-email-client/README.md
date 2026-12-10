@@ -145,14 +145,14 @@ It looks like this (I have greeked my lucat-id):
 
 ## Workaround for bug: no preview + cpu thread 100%
 
-**Symptom:** The message preview pane is blank, and opened emails are blank too. `top` shows one or more `WebKitWebProcess` at 100% CPU each. See the bug report and my comments in [flathub/org.gnome.Evolution#234](https://github.com/flathub/org.gnome.Evolution/issues/234) (seen with Evolution 3.62.2 on the GNOME 51 runtime, Ubuntu 24.04, December 2026).
+**Symptom:** The message preview pane is blank, and opened emails are blank too. `top` shows one or more `WebKitWebProcess` at 100% CPU each. See the bug report and my comments in [flathub/org.gnome.Evolution#234](https://github.com/flathub/org.gnome.Evolution/issues/234) (seen with Evolution 3.62.2 on the GNOME 51 runtime, Ubuntu 24.04, December 2026). I reported it earlier as [WebKit 326509](https://bugs.webkit.org/show_bug.cgi?id=326509) and [GNOME/evolution#3410](https://gitlab.gnome.org/GNOME/evolution/-/work_items/3410). The upstream bug to follow is [WebKit 325185](https://bugs.webkit.org/show_bug.cgi?id=325185).
 
-**Cause:** It's a WebKitGTK bug combined with a bad font cache, not an Evolution bug:
+**Cause:** It's a WebKitGTK (Skia) bug, triggered by WOFF fonts and a shared font cache. It's not an Evolution bug:
 
-1. Package `fonts-ebgaramond-extra` installs EB Garamond as `.otf`, `.ttf` *and* as `.woff` web fonts in `/usr/share/fonts/woff/`.
-2. Google Chrome (and probably Edge and Electron apps such as VS Code) bundles its own, newer fontconfig. When it runs, it writes `*.cache-12` files into the shared `~/.cache/fontconfig`. For the `.woff` fonts these entries contain only the file name and `fontwrapper=WOFF`, without any font family name. Ubuntu's own fontconfig only writes `*.cache-9`, which is fine.
-3. The Evolution flatpak (GNOME 51 runtime) has the same newer fontconfig, so it reads those `cache-12` files from the host via `/run/host/user-fonts-cache`.
-4. WebKit's renderer goes through all font families. On an entry without a family name it loops forever, so the preview is never drawn. Upstream bugs: [rhbz#2542395](https://bugzilla.redhat.com/show_bug.cgi?id=2542395) and [WebKit 325185](https://bugs.webkit.org/show_bug.cgi?id=325185).
+1. Package `fonts-ebgaramond-extra` installs EB Garamond as `.otf`, `.ttf` *and* as `.woff` web fonts in `/usr/share/fonts/woff/`. Other packages with `.woff` files, such as `fonts-font-awesome`, `fonts-katex` and `fonts-opendyslexic`, trigger it too.
+2. Newer fontconfig (2.17 and later) stores a placeholder for each WOFF/WOFF2 file, with only the file name and `fontwrapper=WOFF` and no font family name. This is by design. Google Chrome 154 and later (and probably Edge and Electron apps such as VS Code) bundles such a fontconfig. When it runs, it writes `*.cache-12` files with these placeholders into the shared `~/.cache/fontconfig` ([fontconfig#565](https://gitlab.freedesktop.org/fontconfig/fontconfig/-/work_items/565)). Ubuntu 24.04's own fontconfig (2.15) only writes `*.cache-9`, where the same fonts have proper families.
+3. The Evolution flatpak (GNOME 51 runtime, fontconfig 2.18) reads those `cache-12` files from the host via `/run/host/user-fonts-cache`.
+4. Skia's `GetFamilyNames()` in WebKit goes through all fonts. On a font without a family name it loops forever, so the preview is never drawn ([WebKit 325185](https://bugs.webkit.org/show_bug.cgi?id=325185), [rhbz#2542395](https://bugzilla.redhat.com/show_bug.cgi?id=2542395)).
 
 Deleting `~/.cache/fontconfig/*.cache-12` fixes it only until Chrome runs again. Removing `fonts-ebgaramond-extra` also works, but is not needed: LaTeX uses its own EB Garamond from TeX Live.
 
@@ -181,7 +181,7 @@ Deleting `~/.cache/fontconfig/*.cache-12` fixes it only until Chrome runs again.
 
 Check that the override is set with `flatpak override --user --show org.gnome.Evolution`. When a fixed WebKitGTK reaches the GNOME runtime, undo the override with `flatpak override --user --reset org.gnome.Evolution`. Note that `--reset` removes *all* your user overrides for Evolution.
 
-Do *not* use a config that only lists font directories, such as the one in the original bug report. It drops the normal rendering rules in `/etc/fonts/conf.d`, so fonts look ugly.
+Do *not* use a config that only lists font directories, such as the one in the original bug report. It drops the normal rendering rules in `/etc/fonts/conf.d`, so fonts look ugly. Also, use the `*.woff` glob rather than a path such as `/run/host/fonts/woff/*`. The Chrome-written cache lists these fonts as `/usr/share/fonts/woff/...`, so a path-based rule may not match them.
 
 
 ## Modify the keyboard shortcuts of Gnome Evolution
