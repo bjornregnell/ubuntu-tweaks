@@ -143,6 +143,47 @@ It looks like this (I have greeked my lucat-id):
 ![trust](6-trust-alert.png)
 
 
+## Workaround for bug: no preview + cpu thread 100%
+
+**Symptom:** The message preview pane is blank, and opened emails are blank too. `top` shows one or more `WebKitWebProcess` at 100% CPU each. See the bug report and my comments in [flathub/org.gnome.Evolution#234](https://github.com/flathub/org.gnome.Evolution/issues/234) (seen with Evolution 3.62.2 on the GNOME 51 runtime, Ubuntu 24.04, December 2026).
+
+**Cause:** It's a WebKitGTK bug combined with a bad font cache, not an Evolution bug:
+
+1. Package `fonts-ebgaramond-extra` installs EB Garamond as `.otf`, `.ttf` *and* as `.woff` web fonts in `/usr/share/fonts/woff/`.
+2. Google Chrome (and probably Edge and Electron apps such as VS Code) bundles its own, newer fontconfig. When it runs, it writes `*.cache-12` files into the shared `~/.cache/fontconfig`. For the `.woff` fonts these entries contain only the file name and `fontwrapper=WOFF`, without any font family name. Ubuntu's own fontconfig only writes `*.cache-9`, which is fine.
+3. The Evolution flatpak (GNOME 51 runtime) has the same newer fontconfig, so it reads those `cache-12` files from the host via `/run/host/user-fonts-cache`.
+4. WebKit's renderer goes through all font families. On an entry without a family name it loops forever, so the preview is never drawn. Upstream bugs: [rhbz#2542395](https://bugzilla.redhat.com/show_bug.cgi?id=2542395) and [WebKit 325185](https://bugs.webkit.org/show_bug.cgi?id=325185).
+
+Deleting `~/.cache/fontconfig/*.cache-12` fixes it only until Chrome runs again. Removing `fonts-ebgaramond-extra` also works, but is not needed: LaTeX uses its own EB Garamond from TeX Live.
+
+**Workaround:** Let Evolution see all fonts except web fonts.
+
+1. Create the file `~/.var/app/org.gnome.Evolution/config/fontconfig-nowoff.conf` with this content:
+   ```xml
+   <?xml version="1.0"?>
+   <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+   <fontconfig>
+     <include>/etc/fonts/fonts.conf</include>
+     <selectfont>
+       <rejectfont>
+         <glob>*.woff</glob>
+         <glob>*.woff2</glob>
+       </rejectfont>
+     </selectfont>
+   </fontconfig>
+   ```
+
+2. Make Evolution always use it, then restart Evolution:
+   ```
+   flatpak override --user --env=FONTCONFIG_FILE=$HOME/.var/app/org.gnome.Evolution/config/fontconfig-nowoff.conf org.gnome.Evolution
+   flatpak kill org.gnome.Evolution
+   ```
+
+Check that the override is set with `flatpak override --user --show org.gnome.Evolution`. When a fixed WebKitGTK reaches the GNOME runtime, undo the override with `flatpak override --user --reset org.gnome.Evolution`. Note that `--reset` removes *all* your user overrides for Evolution.
+
+Do *not* use a config that only lists font directories, such as the one in the original bug report. It drops the normal rendering rules in `/etc/fonts/conf.d`, so fonts look ugly.
+
+
 ## Modify the keyboard shortcuts of Gnome Evolution
 
 List of shortcuts that I want to modify (see how to modify them below)
