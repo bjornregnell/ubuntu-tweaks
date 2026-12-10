@@ -1,1 +1,4 @@
-flatpak kill org.gnome.Evolution
+#!/bin/bash
+# Stop the Evolution flatpak. "flatpak kill org.gnome.Evolution" does not
+# always stop it; killing the main process also ends its WebKit processes.
+pkill -x evolution.bin
