@@ -179,7 +179,15 @@ Deleting `~/.cache/fontconfig/*.cache-12` fixes it only until Chrome runs again.
    flatpak kill org.gnome.Evolution
    ```
 
-Check that the override is set with `flatpak override --user --show org.gnome.Evolution`. When a fixed WebKitGTK reaches the GNOME runtime, undo the override with `flatpak override --user --reset org.gnome.Evolution`. Note that `--reset` removes *all* your user overrides for Evolution.
+Check that the override is set with `flatpak override --user --show org.gnome.Evolution`.
+
+Don't delete or move `fontconfig-nowoff.conf` while the override is set. If the file is missing, Evolution may find no fonts at all.
+
+Forgetting to undo the override is harmless: Evolution doesn't need system WOFF web fonts, because HTML emails download their own web fonts. When a fixed WebKitGTK reaches the GNOME runtime, remove only this setting with:
+```
+flatpak override --user --unset-env=FONTCONFIG_FILE org.gnome.Evolution
+```
+Avoid `flatpak override --user --reset org.gnome.Evolution` here, as it removes *all* your user overrides for Evolution.
 
 Do *not* use a config that only lists font directories, such as the one in the original bug report. It drops the normal rendering rules in `/etc/fonts/conf.d`, so fonts look ugly. Also, use the `*.woff` glob rather than a path such as `/run/host/fonts/woff/*`. The Chrome-written cache lists these fonts as `/usr/share/fonts/woff/...`, so a path-based rule may not match them.
 
